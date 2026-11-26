@@ -1710,15 +1710,6 @@
     return out;
   }
 
-  // "$57.10" below a thousand, "$4.8K" / "$1.2M" above — what the cards show.
-  function kpiMoney(n) {
-    const abs = Math.abs(n);
-    const sign = n < 0 ? "-" : "";
-    if (abs >= 1e6) return `${sign}$${(abs / 1e6).toFixed(1)}M`;
-    if (abs >= 1e3) return `${sign}$${(abs / 1e3).toFixed(1)}K`;
-    return `${sign}$${abs.toFixed(2)}`;
-  }
-
   function rangeTotals(dayMetrics) {
     const t = { cost: 0, revenue: 0, profit: 0 };
     for (const m of Object.values(dayMetrics || {})) {
@@ -1734,17 +1725,26 @@
     return RANGE_LABELS[state.rangeMode] || "";
   }
 
+  // The cards are rewritten with full amounts ("$1,234.56") rather than
+  // Apify's compact "$1K" / "$4.8K". In native mode the range is the same
+  // calendar month Apify's figures cover, so only the money cards change and
+  // Apify's margin is left as is; other ranges replace all four.
   function syncKpiCards() {
-    if (state.rangeMode === "native" || !lastData?.range) return restoreKpiCards();
+    if (!lastData?.range) return restoreKpiCards();
+    const native = state.rangeMode === "native";
+    // Don't paint the previous month's totals while the new month loads.
+    if (native && (!state.month || lastData.range.from !== monthOf(state.month))) return restoreKpiCards();
     const totals = rangeTotals(lastData.dayMetrics);
     const text = {
-      cost: kpiMoney(totals.cost),
-      revenue: kpiMoney(totals.revenue),
-      profit: kpiMoney(totals.profit),
-      margin: totals.revenue ? `${((totals.profit / totals.revenue) * 100).toFixed(2)}%` : "–",
+      cost: AAPF.money(totals.cost),
+      revenue: AAPF.money(totals.revenue),
+      profit: AAPF.money(totals.profit),
+      margin: native ? null : totals.revenue ? `${((totals.profit / totals.revenue) * 100).toFixed(2)}%` : "–",
     };
-    const tag = rangeTagText();
+    const monthName = state.month ? AAPF.monthLabelLong(state.month) : "month";
+    const tag = native ? `${monthName} total (full amount).` : `${rangeTagText()} total.`;
     for (const { key, value } of kpiCards()) {
+      if (text[key] == null) continue;
       const current = value.textContent.trim();
       // Anything we didn't write is Apify's own figure: remember it so it can
       // be put back (and shown in the tooltip).
@@ -1753,7 +1753,7 @@
         value.textContent = text[key];
         value.dataset.aapValue = text[key];
       }
-      value.title = `${tag} total. Apify's ${state.month ? AAPF.monthLabelLong(state.month) : "month"} figure: ${value.dataset.aapOrig}`;
+      value.title = `${tag} Apify's ${monthName} figure: ${value.dataset.aapOrig}`;
     }
   }
 
